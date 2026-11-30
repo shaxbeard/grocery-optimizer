@@ -34,6 +34,7 @@ export function openDb(path = fileURLToPath(new URL('../../grocery.db', import.m
       item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
       store TEXT NOT NULL,
       price REAL NOT NULL,
+      price_type TEXT NOT NULL DEFAULT 'regular' CHECK (price_type IN ('regular', 'sale')),
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (item_id, store)
     );
@@ -77,6 +78,9 @@ export function openDb(path = fileURLToPath(new URL('../../grocery.db', import.m
   }
   if (!db.pragma('table_info(lists)').some((c) => c.name === 'user_id')) {
     db.exec('ALTER TABLE lists ADD COLUMN user_id INTEGER REFERENCES users(id)')
+  }
+  if (!db.pragma('table_info(prices)').some((c) => c.name === 'price_type')) {
+    db.exec("ALTER TABLE prices ADD COLUMN price_type TEXT NOT NULL DEFAULT 'regular' CHECK (price_type IN ('regular', 'sale'))")
   }
   db.exec("UPDATE items SET category = 'fridge' WHERE category = 'dairy'")
   return db

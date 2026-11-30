@@ -11,7 +11,9 @@ function parsePrice(body) {
   const store = typeof body?.store === 'string' ? body.store.trim() : ''
   if (!store) return 'store is required'
   if (!isNum(body.price)) return 'price must be a non-negative number'
-  return { store, price: body.price }
+  const price_type = body.price_type === undefined ? 'regular' : body.price_type
+  if (!['regular', 'sale'].includes(price_type)) return 'price type must be regular or sale'
+  return { store, price: body.price, price_type }
 }
 
 export function createApp(db, { behindHttpsProxy = false } = {}) {
@@ -63,12 +65,12 @@ export function createApp(db, { behindHttpsProxy = false } = {}) {
     'INSERT INTO items (name, category, unit, quantity, target, weekly, per_week, max_buy, package_amount, package_unit, user_id) VALUES (@name, @category, @unit, @quantity, @target, @weekly, @per_week, @max_buy, @package_amount, @package_unit, @user_id)'
   )
   const upsertPrice = db.prepare(
-    `INSERT INTO prices (item_id, store, price) VALUES (?, ?, ?)
-     ON CONFLICT (item_id, store) DO UPDATE SET price = excluded.price, updated_at = CURRENT_TIMESTAMP`
+    `INSERT INTO prices (item_id, store, price, price_type) VALUES (?, ?, ?, ?)
+     ON CONFLICT (item_id, store) DO UPDATE SET price = excluded.price, price_type = excluded.price_type, updated_at = CURRENT_TIMESTAMP`
   )
   const createItem = db.transaction((item, initialPrice) => {
     const { lastInsertRowid } = insertItem.run(item)
-    if (initialPrice) upsertPrice.run(lastInsertRowid, initialPrice.store, initialPrice.price)
+    if (initialPrice) upsertPrice.run(lastInsertRowid, initialPrice.store, initialPrice.price, initialPrice.price_type)
     return getItem(lastInsertRowid, item.user_id)
   })
 
@@ -112,7 +114,7 @@ export function createApp(db, { behindHttpsProxy = false } = {}) {
     if (!item) return res.status(404).json({ error: 'not found' })
     const price = parsePrice(req.body)
     if (typeof price === 'string') return bad(res, price)
-    upsertPrice.run(item.id, price.store, price.price)
+    upsertPrice.run(item.id, price.store, price.price, price.price_type)
     res.json(withPrices([item], req.userId)[0])
   })
 

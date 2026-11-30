@@ -42,7 +42,7 @@ describe('items', () => {
   it('saves an optional initial price as a store price', async () => {
     const created = await api.post('/api/items').send({ name: 'Hummus', initial_price: { store: ' Aldi ', price: 0 } })
     expect(created.status).toBe(201)
-    expect(created.body.best).toMatchObject({ store: 'Aldi', price: 0 })
+    expect(created.body.best).toMatchObject({ store: 'Aldi', price: 0, price_type: 'regular' })
     expect((await api.get('/api/items')).body[0].prices).toEqual([created.body.best])
   })
 
@@ -50,6 +50,7 @@ describe('items', () => {
     for (const [initial_price, error] of [
       [{ store: ' ', price: 3.5 }, 'store is required'],
       [{ store: 'Aldi', price: -1 }, 'price must be a non-negative number'],
+      [{ store: 'Aldi', price: 3.5, price_type: 'discount' }, 'price type must be regular or sale'],
     ]) {
       const res = await api.post('/api/items').send({ name: 'Hummus', initial_price })
       expect(res.status).toBe(400)
@@ -118,6 +119,7 @@ describe('items', () => {
       db = openDb(path)
       db.exec('ALTER TABLE items DROP COLUMN package_unit; ALTER TABLE items RENAME COLUMN package_amount TO package_grams; ALTER TABLE items DROP COLUMN user_id; ALTER TABLE lists DROP COLUMN user_id')
       db.exec("INSERT INTO items (name, category, package_grams) VALUES ('Hummus', 'dairy', 500); INSERT INTO prices (item_id, store, price) VALUES (1, 'Market', 3.50)")
+      db.exec('ALTER TABLE prices DROP COLUMN price_type')
       db.exec("INSERT INTO lists (name) VALUES ('Legacy list'); INSERT INTO list_items (list_id, item_id, purchased) VALUES (1, 1, 1)")
       db.close()
       db = openDb(path)
@@ -130,7 +132,7 @@ describe('items', () => {
       expect(() => claimLegacy(db, other.username)).toThrow('No unassigned data remains')
       const { body } = await owner.agent.get('/api/items?category=fridge')
       expect(body).toHaveLength(1)
-      expect(body[0]).toMatchObject({ name: 'Hummus', category: 'fridge', package_amount: 500, package_unit: 'g', best: { store: 'Market', price: 3.5 } })
+      expect(body[0]).toMatchObject({ name: 'Hummus', category: 'fridge', package_amount: 500, package_unit: 'g', best: { store: 'Market', price: 3.5, price_type: 'regular' } })
       expect((await owner.agent.get('/api/lists/1')).body.items[0]).toMatchObject({ name: 'Hummus', purchased: true })
       expect((await other.agent.get('/api/items')).body).toEqual([])
     } finally {
@@ -195,6 +197,27 @@ describe('items', () => {
 })
 
 describe('prices', () => {
+  it('persists initial sale prices and changes their type without losing the amount or duplicating the store', async () => {
+    const item = await addItem({ initial_price: { store: 'Market', price: 4, price_type: 'sale' } })
+    expect(item.best).toMatchObject({ store: 'Market', price: 4, price_type: 'sale' })
+    const url = `/api/items/${item.id}/prices`
+    const updated = await api.put(url).send({ store: 'Market', price: 4, price_type: 'regular' })
+    expect(updated.body.prices).toHaveLength(1)
+    expect(updated.body.best).toMatchObject({ id: item.best.id, price: 4, price_type: 'regular' })
+    await api.put(url).send({ store: 'Other', price: 3, price_type: 'sale' })
+    expect((await api.get('/api/items')).body[0].best).toMatchObject({ store: 'Other', price: 3, price_type: 'sale' })
+  })
+
+  it('rejects invalid price types without changing a saved price', async () => {
+    const item = await addItem({ initial_price: { store: 'Market', price: 4 } })
+    for (const price_type of ['discount', null, 1]) {
+      const res = await api.put(`/api/items/${item.id}/prices`).send({ store: 'Market', price: 2, price_type })
+      expect(res.status).toBe(400)
+      expect(res.body.error).toBe('price type must be regular or sale')
+    }
+    expect((await api.get('/api/items')).body[0].best).toMatchObject({ price: 4, price_type: 'regular' })
+  })
+
   it('upserts store prices and reports the best', async () => {
     const item = await addItem()
     await api.put(`/api/items/${item.id}/prices`).send({ store: 'Aldi', price: 3.5 })

@@ -3,12 +3,14 @@
 Track groceries, store prices, inventory and shopping lists.
 
 Type any part of an item name in **Search items** to filter the inventory alongside the category and weekly filters.
+Use **Price type filter** beside **Weekly purchases** to show sale prices, regular prices, or all prices. It matches each row's best price; items without prices appear only under **All prices**.
 The **Fridge** category replaces **Dairy**; existing items move automatically.
 
 Set an optional package size in grams, millilitres, litres, or item count. The app uses that size for all of the item's store prices and shows the cost per 100 g, per 100 mL, or per item.
 Click **Add new item** to reveal the entry fields. You can also enter its first package price. A store is required only if you enter a price.
 Use **Deal Checker** beside it for a live price per 100 g, per 100 mL, or per item: enter a price, choose g, kg, mL, L, or count, and enter the quantity. This calculator does not save to inventory.
 Use **Edit** on an inventory row to update item details or manage store prices. **Save item** and **Save price** save their respective changes separately.
+Choose **Regular price** or **Sale price** when adding a price. In **Edit**, change an existing store's price type directly using its dropdown. Inventory rows label the best price; existing prices default to regular.
 
 ```
 npm install

@@ -10,16 +10,39 @@ function UnitPrice({ price, item }) {
   return <span className="muted">{Number.isFinite(rate) ? `${money(rate)} ${rateLabel}` : 'Unit price out of range'}</span>
 }
 
+function PriceTypeSelect({ label, value, onChange }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="regular">Regular price</option>
+      <option value="sale">Sale price</option>
+    </select>
+  )
+}
+
 function Prices({ item, refresh }) {
   const [store, setStore] = useState('')
   const [price, setPrice] = useState('')
+  const [priceType, setPriceType] = useState('regular')
+  const [error, setError] = useState('')
+
+  async function savePrice(store, price, priceType) {
+    setError('')
+    try {
+      await api.setPrice(item.id, store, price, priceType)
+    } catch (err) {
+      setError(err.message)
+      return false
+    }
+    refresh()
+    return true
+  }
 
   async function save(e) {
     e.preventDefault()
-    await api.setPrice(item.id, store, Number(price))
+    if (!await savePrice(store, Number(price), priceType)) return
     setStore('')
     setPrice('')
-    refresh()
+    setPriceType('regular')
   }
 
   return (
@@ -29,6 +52,7 @@ function Prices({ item, refresh }) {
         <div key={p.id} className="price-row">
           <span>{p.store}</span>
           <strong>{money(p.price)}</strong>
+          <PriceTypeSelect label={`${p.store} price type`} value={p.price_type} onChange={(type) => savePrice(p.store, p.price, type)} />
           <UnitPrice price={p.price} item={item} />
           <button className="link" aria-label={`Remove ${p.store} price`} onClick={() => api.deletePrice(p.id).then(refresh)}>
             remove
@@ -47,8 +71,10 @@ function Prices({ item, refresh }) {
           onChange={(e) => setPrice(e.target.value)}
           required
         />
+        <PriceTypeSelect label="Price type" value={priceType} onChange={setPriceType} />
         <button className="primary">Save price</button>
       </form>
+      {error && <span role="alert" className="error">{error}</span>}
     </div>
   )
 }
@@ -121,6 +147,7 @@ function AddItemForm({ refresh }) {
   const [form, setForm] = useState({ name: '', category: 'produce', package_amount: '', package_unit: 'g' })
   const [price, setPrice] = useState('')
   const [store, setStore] = useState('')
+  const [priceType, setPriceType] = useState('regular')
   const [error, setError] = useState('')
   const hasPrice = price !== ''
 
@@ -129,7 +156,7 @@ function AddItemForm({ refresh }) {
     setError('')
     try {
       const item = { ...form, package_amount: packageAmount(form.package_amount) }
-      if (hasPrice) item.initial_price = { store: store.trim(), price: Number(price) }
+      if (hasPrice) item.initial_price = { store: store.trim(), price: Number(price), price_type: priceType }
       await api.addItem(item)
     } catch (err) {
       setError(err.message)
@@ -138,6 +165,7 @@ function AddItemForm({ refresh }) {
     setForm({ ...form, name: '', package_amount: '', package_unit: 'g' })
     setPrice('')
     setStore('')
+    setPriceType('regular')
     refresh()
   }
 
@@ -166,6 +194,7 @@ function AddItemForm({ refresh }) {
         onChange={(e) => setStore(e.target.value)}
         required={hasPrice}
       />
+      <PriceTypeSelect label="New item price type" value={priceType} onChange={setPriceType} />
       <button className="primary">Add item</button>
       {error && <span role="alert" className="error">{error}</span>}
     </form>
@@ -220,11 +249,13 @@ export default function Dashboard({ items, refresh }) {
   const [filter, setFilter] = useState('all')
   const [editing, setEditing] = useState(null)
   const [weeklyOnly, setWeeklyOnly] = useState(false)
+  const [priceFilter, setPriceFilter] = useState('all')
 
   const query = search.trim().toLowerCase()
   const shown = items.filter((item) =>
     (filter === 'all' || item.category === filter) &&
     (!weeklyOnly || item.weekly) &&
+    (priceFilter === 'all' || item.best?.price_type === priceFilter) &&
     item.name.toLowerCase().includes(query)
   )
 
@@ -250,6 +281,14 @@ export default function Dashboard({ items, refresh }) {
         <button className={weeklyOnly ? 'chip active' : 'chip'} onClick={() => setWeeklyOnly(true)}>
           weekly purchases
         </button>
+        <label className="inline">
+          Price type filter
+          <select value={priceFilter} onChange={(e) => setPriceFilter(e.target.value)}>
+            <option value="all">All prices</option>
+            <option value="sale">Sale prices</option>
+            <option value="regular">Regular prices</option>
+          </select>
+        </label>
       </div>
 
       <ItemTools refresh={refresh} />
@@ -306,6 +345,7 @@ export default function Dashboard({ items, refresh }) {
                   {item.best ? (
                     <>
                       {`${money(item.best.price)} at ${item.best.store}`}
+                      <div className="muted">{item.best.price_type === 'sale' ? 'Sale price' : 'Regular price'}</div>
                       {item.package_amount != null && (
                         <div><UnitPrice price={item.best.price} item={item} /></div>
                       )}

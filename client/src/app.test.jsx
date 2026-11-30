@@ -87,6 +87,23 @@ describe('Deal Checker', () => {
 })
 
 describe('Onboarding', () => {
+  it.each(['regular', 'sale'])('adds an initial %s price and resets the price type', async (price_type) => {
+    api.addItem.mockResolvedValue({})
+    render(<Onboarding refresh={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add new item', exact: true }))
+    await userEvent.type(screen.getByLabelText('New item name'), 'Milk')
+    await userEvent.type(screen.getByLabelText('Package price (optional)'), '3.50')
+    await userEvent.type(screen.getByLabelText('Store (required with price)'), 'Costco')
+    const type = screen.getByLabelText('New item price type')
+    expect(type).toHaveValue('regular')
+    await userEvent.selectOptions(type, price_type)
+    await userEvent.click(screen.getByRole('button', { name: 'Add item', exact: true }))
+    expect(api.addItem).toHaveBeenCalledWith(expect.objectContaining({
+      initial_price: { store: 'Costco', price: 3.5, price_type },
+    }))
+    await waitFor(() => expect(type).toHaveValue('regular'))
+  })
+
   it('adds an item with a name, category and package volume', async () => {
     api.addItem.mockResolvedValue({})
     const refresh = vi.fn()
@@ -139,6 +156,52 @@ describe('Dashboard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'produce' }))
     expect(screen.queryByText('Milk')).not.toBeInTheDocument()
     expect(screen.getByText('Apples')).toBeInTheDocument()
+  })
+
+  it('filters by the best price type, not other store prices, and restores unpriced items with All prices', async () => {
+    render(<Dashboard items={[
+      item({ name: 'Milk', best: { store: 'Market', price: 2, price_type: 'sale' } }),
+      item({ id: 2, name: 'Rice', best: { store: 'Market', price: 3, price_type: 'regular' }, prices: [{ store: 'Other', price: 4, price_type: 'sale' }] }),
+      item({ id: 3, name: 'Eggs' }),
+    ]} refresh={vi.fn()} />)
+    const filter = screen.getByRole('combobox', { name: 'Price type filter' })
+    expect(filter).toHaveValue('all')
+    await userEvent.selectOptions(filter, 'sale')
+    expect(screen.getByText('Milk')).toBeVisible()
+    expect(screen.queryByText('Rice')).not.toBeInTheDocument()
+    expect(screen.queryByText('Eggs')).not.toBeInTheDocument()
+    await userEvent.selectOptions(filter, 'regular')
+    expect(screen.getByText('Rice')).toBeVisible()
+    expect(screen.queryByText('Milk')).not.toBeInTheDocument()
+    expect(screen.queryByText('Eggs')).not.toBeInTheDocument()
+    await userEvent.selectOptions(filter, 'all')
+    expect(screen.getByText('Milk')).toBeVisible()
+    expect(screen.getByText('Rice')).toBeVisible()
+    expect(screen.getByText('Eggs')).toBeVisible()
+  })
+
+  it('combines price type with search, category and weekly filters', async () => {
+    const best = { store: 'Market', price: 2, price_type: 'sale' }
+    render(<Dashboard items={[
+      item({ name: 'Oat milk', weekly: 1, best }),
+      item({ id: 2, name: 'Almond milk', category: 'pantry', weekly: 1, best }),
+      item({ id: 3, name: 'Milk chocolate', best }),
+      item({ id: 4, name: 'Eggs', weekly: 1, best }),
+      item({ id: 5, name: 'Regular milk', weekly: 1, best: { ...best, price_type: 'regular' } }),
+    ]} refresh={vi.fn()} />)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Price type filter' }), 'sale')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search items' }), 'milk')
+    await userEvent.click(screen.getByRole('button', { name: 'fridge', exact: true }))
+    await userEvent.click(screen.getByRole('button', { name: 'weekly purchases' }))
+    expect(screen.getByText('Oat milk')).toBeVisible()
+    for (const name of ['Almond milk', 'Milk chocolate', 'Eggs', 'Regular milk']) {
+      expect(screen.queryByText(name)).not.toBeInTheDocument()
+    }
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Price type filter' }), 'regular')
+    expect(screen.getByText('Regular milk')).toBeVisible()
+    expect(screen.queryByText('Oat milk')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search items' }), ' missing')
+    expect(screen.getByText('No items match your filters.')).toBeVisible()
   })
 
   it('matches partial names regardless of case and combines search with the other filters', async () => {
@@ -200,13 +263,43 @@ describe('Dashboard', () => {
     expect(screen.getByLabelText('Edit name')).toHaveValue('Milk')
     await userEvent.type(screen.getByLabelText('Store'), 'Costco')
     await userEvent.type(screen.getByLabelText('Price'), '2.99')
+    expect(screen.getByLabelText('Price type')).toHaveValue('regular')
+    await userEvent.selectOptions(screen.getByLabelText('Price type'), 'sale')
     await userEvent.click(screen.getByRole('button', { name: 'Save price' }))
-    expect(api.setPrice).toHaveBeenCalledWith(1, 'Costco', 2.99)
+    expect(api.setPrice).toHaveBeenCalledWith(1, 'Costco', 2.99, 'sale')
+    expect(screen.getByLabelText('Price type')).toHaveValue('regular')
     expect(api.updateItem).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Edit name')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByText('Store prices')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Edit name')).not.toBeInTheDocument()
+  })
+
+  it.each(['regular', 'sale'])('labels the best %s price and lets its type be changed in Edit', async (price_type) => {
+    api.setPrice.mockResolvedValue({})
+    const refresh = vi.fn()
+    const price = { id: 1, store: 'Market', price: 4, price_type }
+    render(<Dashboard items={[item({ best: price, prices: [price] })]} refresh={refresh} />)
+    expect(screen.getByText(price_type === 'sale' ? 'Sale price' : 'Regular price')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }))
+    expect(screen.getByLabelText('Market price type')).toHaveValue(price_type)
+    const changed = price_type === 'sale' ? 'regular' : 'sale'
+    await userEvent.selectOptions(screen.getByLabelText('Market price type'), changed)
+    expect(api.setPrice).toHaveBeenCalledWith(1, 'Market', 4, changed)
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+  })
+
+  it('shows a price-save error without clearing the attempted values', async () => {
+    api.setPrice.mockRejectedValue(new Error('Price could not be saved'))
+    render(<Dashboard items={[item()]} refresh={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }))
+    await userEvent.type(screen.getByLabelText('Store'), 'Market')
+    await userEvent.type(screen.getByLabelText('Price'), '4')
+    await userEvent.selectOptions(screen.getByLabelText('Price type'), 'sale')
+    await userEvent.click(screen.getByRole('button', { name: 'Save price' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Price could not be saved')
+    expect(screen.getByLabelText('Price')).toHaveValue(4)
+    expect(screen.getByLabelText('Price type')).toHaveValue('sale')
   })
 
   it('edits an item name and category and can clear its package size', async () => {
