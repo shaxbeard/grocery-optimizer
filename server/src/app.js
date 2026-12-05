@@ -39,12 +39,15 @@ export function createApp(db, { behindHttpsProxy = false } = {}) {
   }
 
   function parseItem(body, existing = {}) {
-    const item = { name: '', category: 'pantry', unit: '', quantity: 0, target: 0, weekly: 0, per_week: 0, max_buy: 0, package_amount: null, package_unit: 'g', ...existing, ...body }
+    const item = { name: '', category: 'pantry', unit: '', quantity: 0, target: 0, weekly: 0, per_week: 0, max_buy: 0, package_amount: null, package_unit: 'g', costco_price: '', ...existing, ...body }
     item.name = String(item.name).trim()
     if (!item.name) return 'name is required'
     if (!CATEGORIES.includes(item.category)) return 'invalid category'
     if (!isNum(item.quantity) || !isNum(item.target) || !isNum(item.per_week) || !isNum(item.max_buy)) {
       return 'quantity, target, per_week and max_buy must be non-negative numbers'
+    }
+    if (typeof item.costco_price !== 'string' || item.costco_price.length > 200 || /[\r\n]/.test(item.costco_price)) {
+      return 'Costco price must be a single line of text up to 200 characters'
     }
     if (typeof item.package_unit !== 'string' || !Object.hasOwn(PACKAGE_UNITS, item.package_unit)) {
       return 'Package unit must be grams, millilitres, litres or count'
@@ -62,7 +65,7 @@ export function createApp(db, { behindHttpsProxy = false } = {}) {
   }
 
   const insertItem = db.prepare(
-    'INSERT INTO items (name, category, unit, quantity, target, weekly, per_week, max_buy, package_amount, package_unit, user_id) VALUES (@name, @category, @unit, @quantity, @target, @weekly, @per_week, @max_buy, @package_amount, @package_unit, @user_id)'
+    'INSERT INTO items (name, category, unit, quantity, target, weekly, per_week, max_buy, package_amount, package_unit, costco_price, user_id) VALUES (@name, @category, @unit, @quantity, @target, @weekly, @per_week, @max_buy, @package_amount, @package_unit, @costco_price, @user_id)'
   )
   const upsertPrice = db.prepare(
     `INSERT INTO prices (item_id, store, price, price_type) VALUES (?, ?, ?, ?)
@@ -98,7 +101,7 @@ export function createApp(db, { behindHttpsProxy = false } = {}) {
     const item = parseItem(req.body, existing)
     if (typeof item === 'string') return bad(res, item)
     db.prepare(
-      'UPDATE items SET name = @name, category = @category, unit = @unit, quantity = @quantity, target = @target, weekly = @weekly, per_week = @per_week, max_buy = @max_buy, package_amount = @package_amount, package_unit = @package_unit WHERE id = @id AND user_id = @user_id'
+      'UPDATE items SET name = @name, category = @category, unit = @unit, quantity = @quantity, target = @target, weekly = @weekly, per_week = @per_week, max_buy = @max_buy, package_amount = @package_amount, package_unit = @package_unit, costco_price = @costco_price WHERE id = @id AND user_id = @user_id'
     ).run({ ...item, id: existing.id, user_id: req.userId })
     res.json(withPrices([getItem(existing.id, req.userId)], req.userId)[0])
   })

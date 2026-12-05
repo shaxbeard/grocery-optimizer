@@ -27,6 +27,7 @@ export function openDb(path = fileURLToPath(new URL('../../grocery.db', import.m
       max_buy REAL NOT NULL DEFAULT 0,
       package_amount REAL CHECK (package_amount > 0),
       package_unit TEXT NOT NULL DEFAULT 'g' CHECK (package_unit IN ('g', 'mL', 'L', 'count')),
+      costco_price TEXT NOT NULL DEFAULT '',
       user_id INTEGER REFERENCES users(id)
     );
     CREATE TABLE IF NOT EXISTS prices (
@@ -75,6 +76,9 @@ export function openDb(path = fileURLToPath(new URL('../../grocery.db', import.m
   }
   if (!columns.includes('user_id')) {
     db.exec('ALTER TABLE items ADD COLUMN user_id INTEGER REFERENCES users(id)')
+  }
+  if (!columns.includes('costco_price')) {
+    db.exec("ALTER TABLE items ADD COLUMN costco_price TEXT NOT NULL DEFAULT ''")
   }
   if (!db.pragma('table_info(lists)').some((c) => c.name === 'user_id')) {
     db.exec('ALTER TABLE lists ADD COLUMN user_id INTEGER REFERENCES users(id)')

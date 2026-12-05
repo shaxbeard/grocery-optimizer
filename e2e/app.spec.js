@@ -71,6 +71,24 @@ test('full grocery workflow', async ({ page }) => {
   await expect(tissue.getByText('$1.50 each', { exact: true })).toBeVisible()
   await expect(tissue.getByText('Regular price', { exact: true })).toBeVisible()
 
+  const costcoHeader = page.getByRole('columnheader', { name: 'Costco', exact: true })
+  await expect(costcoHeader).toBeVisible()
+  const costcoWidth = (await costcoHeader.boundingBox()).width
+  for (const name of ['Have', 'Need', 'Per week', 'Max buy']) {
+    const width = (await page.getByRole('columnheader', { name, exact: true }).boundingBox()).width
+    expect(Math.abs(costcoWidth - width)).toBeLessThan(1)
+  }
+  const milkCostcoPrice = page.getByRole('textbox', { name: 'Milk Costco price', exact: true })
+  await expect(milkCostcoPrice).toBeEmpty()
+  await expect(page.getByRole('textbox', { name: 'Apples Costco price', exact: true })).toBeEmpty()
+  await milkCostcoPrice.fill('$12.99 / 2-pack')
+  const saved = page.waitForResponse((res) => /\/api\/items\/\d+$/.test(res.url()) && res.request().method() === 'PUT')
+  await milkCostcoPrice.blur()
+  expect((await saved).ok()).toBe(true)
+  await page.reload()
+  await expect(milkCostcoPrice).toHaveValue('$12.99 / 2-pack')
+  await expect(milk.getByText('$3.50 at Costco')).toBeVisible()
+
   // Edit and delete
   await page.getByRole('row', { name: /Tmp/ }).getByRole('button', { name: 'Edit' }).click()
   await page.getByLabel('Edit name').fill('Beef')

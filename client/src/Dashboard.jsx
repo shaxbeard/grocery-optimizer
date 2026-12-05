@@ -96,6 +96,39 @@ function NumberCell({ item, field, label = field, refresh }) {
   )
 }
 
+function CostcoPriceCell({ item, refresh }) {
+  const [error, setError] = useState('')
+  const price = item.costco_price ?? ''
+
+  async function save(e) {
+    const value = e.target.value
+    setError('')
+    if (value === price) return
+    try {
+      await api.updateItem(item.id, { costco_price: value })
+    } catch (err) {
+      setError(err.message)
+      return
+    }
+    refresh()
+  }
+
+  return (
+    <td>
+      <input
+        type="text"
+        className="costco-price"
+        aria-label={`${item.name} Costco price`}
+        maxLength={200}
+        defaultValue={price}
+        key={price}
+        onBlur={save}
+      />
+      {error && <div role="alert" className="error">{error}</div>}
+    </td>
+  )
+}
+
 function PackageSizeInput({ size, onChange, form }) {
   return (
     <div className="inline">
@@ -236,6 +269,7 @@ function EditCells({ item, refresh, onDone }) {
         <PackageSizeInput form={id} size={form} onChange={setForm} />
         {error && <div role="alert" className="error">{error}</div>}
       </td>
+      <CostcoPriceCell item={item} refresh={refresh} />
       <td>
         <button form={id} className="link">Save item</button>
         <button type="button" className="link" onClick={onDone}>Cancel</button>
@@ -304,12 +338,13 @@ export default function Dashboard({ items, refresh }) {
             <th>Per week</th>
             <th>Max buy</th>
             <th>Best price</th>
+            <th>Costco</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           {shown.length === 0 && (
-            <tr><td colSpan={9} className="muted">No items match your filters.</td></tr>
+            <tr><td colSpan={10} className="muted">No items match your filters.</td></tr>
           )}
           {shown.map((item) => (
             <Fragment key={item.id}>
@@ -352,6 +387,7 @@ export default function Dashboard({ items, refresh }) {
                     </>
                   ) : <span className="muted">-</span>}
                 </td>
+                <CostcoPriceCell item={item} refresh={refresh} />
                 <td>
                   <button className="link" onClick={() => setEditing(item.id)}>Edit</button>
                   <button className="link danger" onClick={() => api.deleteItem(item.id).then(refresh)}>Delete</button>
@@ -361,7 +397,7 @@ export default function Dashboard({ items, refresh }) {
               </tr>
               {editing === item.id && (
                 <tr>
-                  <td colSpan={9}>
+                  <td colSpan={10}>
                     <Prices item={item} refresh={refresh} />
                   </td>
                 </tr>

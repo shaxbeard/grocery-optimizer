@@ -88,6 +88,27 @@ describe('items', () => {
     expect((await api.put(`/api/items/${item.id}`).send({ max_buy: -1 })).status).toBe(400)
   })
 
+  it('persists and clears Costco price text independently of store prices', async () => {
+    const item = await addItem({ initial_price: { store: 'Market', price: 4 } })
+    const url = `/api/items/${item.id}`
+    expect(item.costco_price).toBe('')
+    expect((await api.put(url).send({ costco_price: "$12.99 / 2-pack (member's price)" })).status).toBe(200)
+    expect((await api.put(url).send({ quantity: 2 })).status).toBe(200)
+    expect((await api.get('/api/items')).body[0]).toMatchObject({
+      costco_price: "$12.99 / 2-pack (member's price)",
+      best: { store: 'Market', price: 4 },
+    })
+    expect((await api.put(url).send({ costco_price: '' })).body.costco_price).toBe('')
+  })
+
+  it('rejects invalid Costco price text', async () => {
+    const item = await addItem({ costco_price: '$6 per box' })
+    for (const costco_price of [6, 'a'.repeat(201), 'first line\nsecond line']) {
+      expect((await api.put(`/api/items/${item.id}`).send({ costco_price })).status).toBe(400)
+    }
+    expect((await api.get('/api/items')).body[0].costco_price).toBe('$6 per box')
+  })
+
   it('persists package size and unit through partial edits and lets the size be cleared', async () => {
     const item = await addItem({ package_amount: 500, package_unit: 'mL' })
     expect(item).toMatchObject({ package_amount: 500, package_unit: 'mL' })
@@ -118,6 +139,7 @@ describe('items', () => {
     try {
       db = openDb(path)
       db.exec('ALTER TABLE items DROP COLUMN package_unit; ALTER TABLE items RENAME COLUMN package_amount TO package_grams; ALTER TABLE items DROP COLUMN user_id; ALTER TABLE lists DROP COLUMN user_id')
+      db.exec('ALTER TABLE items DROP COLUMN costco_price')
       db.exec("INSERT INTO items (name, category, package_grams) VALUES ('Hummus', 'dairy', 500); INSERT INTO prices (item_id, store, price) VALUES (1, 'Market', 3.50)")
       db.exec('ALTER TABLE prices DROP COLUMN price_type')
       db.exec("INSERT INTO lists (name) VALUES ('Legacy list'); INSERT INTO list_items (list_id, item_id, purchased) VALUES (1, 1, 1)")
@@ -132,7 +154,7 @@ describe('items', () => {
       expect(() => claimLegacy(db, other.username)).toThrow('No unassigned data remains')
       const { body } = await owner.agent.get('/api/items?category=fridge')
       expect(body).toHaveLength(1)
-      expect(body[0]).toMatchObject({ name: 'Hummus', category: 'fridge', package_amount: 500, package_unit: 'g', best: { store: 'Market', price: 3.5, price_type: 'regular' } })
+      expect(body[0]).toMatchObject({ name: 'Hummus', category: 'fridge', package_amount: 500, package_unit: 'g', costco_price: '', best: { store: 'Market', price: 3.5, price_type: 'regular' } })
       expect((await owner.agent.get('/api/lists/1')).body.items[0]).toMatchObject({ name: 'Hummus', purchased: true })
       expect((await other.agent.get('/api/items')).body).toEqual([])
     } finally {

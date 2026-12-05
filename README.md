@@ -11,6 +11,7 @@ Click **Add new item** to reveal the entry fields. You can also enter its first 
 Use **Deal Checker** beside it for a live price per 100 g, per 100 mL, or per item: enter a price, choose g, kg, mL, L, or count, and enter the quantity. This calculator does not save to inventory.
 Use **Edit** on an inventory row to update item details or manage store prices. **Save item** and **Save price** save their respective changes separately.
 Choose **Regular price** or **Sale price** when adding a price. In **Edit**, change an existing store's price type directly using its dropdown. Inventory rows label the best price; existing prices default to regular.
+Type prices directly into the **Costco** column on any inventory row. The text saves when you leave the field and does not affect **Best price**.
 
 ```
 npm install
