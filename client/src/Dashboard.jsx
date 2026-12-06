@@ -327,85 +327,87 @@ export default function Dashboard({ items, refresh }) {
 
       <ItemTools refresh={refresh} />
 
-      <table className="card">
-        <thead>
-          <tr>
-            <th>Weekly</th>
-            <th>Item</th>
-            <th>Category</th>
-            <th>Have</th>
-            <th>Need</th>
-            <th>Per week</th>
-            <th>Max buy</th>
-            <th>Best price</th>
-            <th>Costco</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.length === 0 && (
-            <tr><td colSpan={10} className="muted">No items match your filters.</td></tr>
-          )}
-          {shown.map((item) => (
-            <Fragment key={item.id}>
-              <tr className={item.quantity < item.target ? 'low' : ''}>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`${item.name} weekly`}
-                    checked={Boolean(item.weekly)}
-                    onChange={(e) => api.updateItem(item.id, { weekly: e.target.checked }).then(refresh)}
-                  />
-                </td>
-                {editing === item.id ? (
-                  <EditCells item={item} refresh={refresh} onDone={() => setEditing(null)} />
-                ) : (
-                  <>
-                <td>
-                  {item.name}
-                  {item.package_amount != null && (
-                    <div className="muted">
-                      {item.package_unit === 'count'
-                        ? `${item.package_amount}-pack`
-                        : `${item.package_amount} ${item.package_unit}`}
-                    </div>
-                  )}
-                </td>
-                <td className="muted">{item.category}</td>
-                <td><NumberCell item={item} field="quantity" refresh={refresh} /></td>
-                <td><NumberCell item={item} field="target" refresh={refresh} /></td>
-                <td><NumberCell item={item} field="per_week" label="per week" refresh={refresh} /></td>
-                <td><NumberCell item={item} field="max_buy" label="max buy" refresh={refresh} /></td>
-                <td>
-                  {item.best ? (
-                    <>
-                      {`${money(item.best.price)} at ${item.best.store}`}
-                      <div className="muted">{item.best.price_type === 'sale' ? 'Sale price' : 'Regular price'}</div>
-                      {item.package_amount != null && (
-                        <div><UnitPrice price={item.best.price} item={item} /></div>
-                      )}
-                    </>
-                  ) : <span className="muted">-</span>}
-                </td>
-                <CostcoPriceCell item={item} refresh={refresh} />
-                <td>
-                  <button className="link" onClick={() => setEditing(item.id)}>Edit</button>
-                  <button className="link danger" onClick={() => api.deleteItem(item.id).then(refresh)}>Delete</button>
-                </td>
-                  </>
-                )}
-              </tr>
-              {editing === item.id && (
-                <tr>
-                  <td colSpan={10}>
-                    <Prices item={item} refresh={refresh} />
+      <div className="card inventory-table" role="region" aria-label="Inventory table" tabIndex={0}>
+        <table>
+          <thead>
+            <tr>
+              <th>Weekly</th>
+              <th>Item</th>
+              <th>Category</th>
+              <th>Have</th>
+              <th>Need</th>
+              <th>Per week</th>
+              <th>Max buy</th>
+              <th>Best price</th>
+              <th>Costco</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.length === 0 && (
+              <tr><td colSpan={10} className="muted">No items match your filters.</td></tr>
+            )}
+            {shown.map((item) => (
+              <Fragment key={item.id}>
+                <tr className={item.quantity < item.target ? 'low' : ''}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`${item.name} weekly`}
+                      checked={Boolean(item.weekly)}
+                      onChange={(e) => api.updateItem(item.id, { weekly: e.target.checked }).then(refresh)}
+                    />
                   </td>
+                  {editing === item.id ? (
+                    <EditCells item={item} refresh={refresh} onDone={() => setEditing(null)} />
+                  ) : (
+                    <>
+                  <td>
+                    {item.name}
+                    {item.package_amount != null && (
+                      <div className="muted">
+                        {item.package_unit === 'count'
+                          ? `${item.package_amount}-pack`
+                          : `${item.package_amount} ${item.package_unit}`}
+                      </div>
+                    )}
+                  </td>
+                  <td className="muted">{item.category}</td>
+                  <td><NumberCell item={item} field="quantity" refresh={refresh} /></td>
+                  <td><NumberCell item={item} field="target" refresh={refresh} /></td>
+                  <td><NumberCell item={item} field="per_week" label="per week" refresh={refresh} /></td>
+                  <td><NumberCell item={item} field="max_buy" label="max buy" refresh={refresh} /></td>
+                  <td>
+                    {item.best ? (
+                      <>
+                        {`${money(item.best.price)} at ${item.best.store}`}
+                        <div className="muted">{item.best.price_type === 'sale' ? 'Sale price' : 'Regular price'}</div>
+                        {item.package_amount != null && (
+                          <div><UnitPrice price={item.best.price} item={item} /></div>
+                        )}
+                      </>
+                    ) : <span className="muted">-</span>}
+                  </td>
+                  <CostcoPriceCell item={item} refresh={refresh} />
+                  <td>
+                    <button className="link" onClick={() => setEditing(item.id)}>Edit</button>
+                    <button className="link danger" onClick={() => api.deleteItem(item.id).then(refresh)}>Delete</button>
+                  </td>
+                    </>
+                  )}
                 </tr>
-              )}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
+                {editing === item.id && (
+                  <tr>
+                    <td colSpan={10}>
+                      <Prices item={item} refresh={refresh} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   )
 }

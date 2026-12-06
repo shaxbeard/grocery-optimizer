@@ -3,6 +3,7 @@ import { api } from './api'
 import Onboarding from './Onboarding'
 import Dashboard from './Dashboard'
 import Lists from './Lists'
+import CurrentPrices from './CurrentPrices'
 
 function SignIn({ onSignedIn }) {
   const [signup, setSignup] = useState(false)
@@ -81,27 +82,21 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={user ? 'app signed-in' : 'app'}>
       <header>
         <h1>Grocery Manager</h1>
-        {user && (
-          <div className="inline">
-            <span>{user.username}</span>
-            <button onClick={signOut} disabled={signingOut}>Sign out</button>
-          </div>
-        )}
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {user === undefined
         ? !error && <p>Checking session...</p>
         : user
-          ? <Groceries key={user.id} />
+          ? <Groceries key={user.id} username={user.username} onSignOut={signOut} signingOut={signingOut} />
           : <SignIn onSignedIn={(account) => { setError(''); setUser(account) }} />}
     </div>
   )
 }
 
-function Groceries() {
+function Groceries({ username, onSignOut, signingOut }) {
   const [items, setItems] = useState(null)
   const [tab, setTab] = useState('dashboard')
   const [error, setError] = useState('')
@@ -111,28 +106,41 @@ function Groceries() {
     refresh()
   }, [])
 
-  if (!items) return error ? <p className="error" role="alert">{error}</p> : <p>Loading inventory...</p>
-
   return (
     <>
-      {error && <p className="error" role="alert">{error}</p>}
-      {items.length > 0 && (
-          <nav aria-label="Grocery views" className="filters">
-            <button className={tab === 'dashboard' ? 'active' : ''} onClick={() => setTab('dashboard')}>
-              Inventory
-            </button>
+      <aside className="sidebar">
+        <div className="sidebar-account inline">
+          <span>{username}</span>
+          <button onClick={onSignOut} disabled={signingOut}>Sign out</button>
+        </div>
+        <nav aria-label="Grocery views">
+          <button className={tab === 'dashboard' || (tab === 'lists' && !items?.length) ? 'active' : ''} onClick={() => setTab('dashboard')}>
+            Inventory
+          </button>
+          {items?.length > 0 && (
             <button className={tab === 'lists' ? 'active' : ''} onClick={() => setTab('lists')}>
               Shopping Lists
             </button>
-          </nav>
-      )}
-      {items.length === 0 ? (
-        <Onboarding refresh={refresh} />
-      ) : tab === 'dashboard' ? (
-        <Dashboard items={items} refresh={refresh} />
-      ) : (
-        <Lists items={items} refresh={refresh} />
-      )}
+          )}
+          <button className={tab === 'prices' ? 'active' : ''} onClick={() => setTab('prices')}>
+            Current Prices
+          </button>
+        </nav>
+      </aside>
+      <main>
+        {error && <p className="error" role="alert">{error}</p>}
+        {!items ? (
+          !error && <p>Loading inventory...</p>
+        ) : tab === 'prices' ? (
+          <CurrentPrices items={items} />
+        ) : items.length === 0 ? (
+          <Onboarding refresh={refresh} />
+        ) : tab === 'dashboard' ? (
+          <Dashboard items={items} refresh={refresh} />
+        ) : (
+          <Lists items={items} refresh={refresh} />
+        )}
+      </main>
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,6 +29,73 @@ beforeEach(() => {
 
 const addItem = async (body = {}) =>
   (await api.post('/api/items').send({ name: 'Milk', category: 'fridge', quantity: 1, target: 3, ...body })).body
+
+describe('current prices', () => {
+  // Listing shapes captured from a live Serper Shopping response for "broccoli" in Toronto.
+  const listings = [
+    { title: 'Broccoli Crowns each', source: 'Walmart.ca', price: '$2.44' },
+    { title: 'Organic broccoli', source: 'Walmart.ca', price: '$4.93' },
+    { title: 'Jardins Cousineau Broccoli Crown', source: 'foodbasics.ca', price: '$1.44' },
+    { title: 'Broccoli Florets', source: 'Voil\u00e0 by Sobeys', price: '$4.99' },
+    { title: 'PC Broccoli', source: 'nofrills.ca', price: '$1,002.50' },
+    { title: 'Broccoli', source: 'Metropolitan Market', price: '$1.00' },
+    { title: 'Broccoli', source: 'Loblaws', price: 'US$1.00' },
+    { title: 'Broccoli', source: 'Save-On-Foods', price: '$2.46' },
+  ]
+
+  it('makes one Toronto query per item and saves the cheapest listing per tracked store for its owner', async () => {
+    const app = createApp(db, { serperApiKey: 'test-key-not-a-secret' })
+    const owner = authenticated(app, db).agent
+    const other = authenticated(app, db).agent
+    const { body: item } = await owner.post('/api/items').send({
+      name: 'Broccoli', package_amount: 1, package_unit: 'count', initial_price: { store: 'Market', price: 4 },
+    })
+    const url = `/api/current-prices/${item.id}/refresh`
+    const shopping = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ shopping: listings }))
+    try {
+      expect((await other.post(url)).status).toBe(404)
+      expect(shopping).not.toHaveBeenCalled()
+      const refreshed = await owner.post(url)
+      expect(refreshed.status).toBe(200)
+      expect(refreshed.body).toEqual({
+        itemId: item.id,
+        checkedAt: expect.any(Number),
+        offers: {
+          Walmart: { title: 'Broccoli Crowns each', price: 2.44 },
+          'Food Basics': { title: 'Jardins Cousineau Broccoli Crown', price: 1.44 },
+          Sobeys: { title: 'Broccoli Florets', price: 4.99 },
+          'No Frills': { title: 'PC Broccoli', price: 1002.5 },
+        },
+      })
+      expect(shopping).toHaveBeenCalledTimes(1)
+      const [endpoint, options] = shopping.mock.calls[0]
+      expect(endpoint).toBe('https://google.serper.dev/shopping')
+      expect(options.headers['X-API-KEY']).toBe('test-key-not-a-secret')
+      expect(JSON.parse(options.body)).toEqual({ q: 'Broccoli', gl: 'ca', hl: 'en', location: 'Toronto, Ontario, Canada' })
+      expect((await other.get('/api/current-prices')).body).toEqual([])
+      expect((await owner.get('/api/current-prices')).body).toEqual([refreshed.body])
+      expect((await owner.get('/api/items')).body[0].best).toMatchObject({ store: 'Market', price: 4 })
+
+      db.prepare('UPDATE current_prices SET checked_at = 0 WHERE item_id = ?').run(item.id)
+      shopping.mockImplementation(async () => Response.json({ message: 'Rate limit: internal provider details' }, { status: 429 }))
+      const failed = await owner.post(url)
+      expect(failed.status).toBe(502)
+      expect(failed.body.error).toContain('Serper rate-limited the lookup (HTTP 429)')
+      expect(failed.body.error).not.toContain('internal provider details')
+      expect((await owner.get('/api/current-prices')).body).toEqual([{ ...refreshed.body, checkedAt: 0 }])
+      await owner.put(`/api/items/${item.id}`).send({ name: 'Cauliflower' })
+      expect((await owner.get('/api/current-prices')).body).toEqual([])
+    } finally {
+      shopping.mockRestore()
+    }
+  })
+
+  it('reports a missing server key without making any lookup', async () => {
+    const item = await addItem()
+    expect((await api.post(`/api/current-prices/${item.id}/refresh`)).status).toBe(503)
+    expect((await api.get('/api/current-prices')).body).toEqual([])
+  })
+})
 
 describe('items', () => {
   it('creates and lists items', async () => {

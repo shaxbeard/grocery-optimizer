@@ -2,6 +2,8 @@
 
 Track groceries, store prices, inventory and shopping lists.
 
+Find your username and **Sign out** above **Inventory** and **Shopping Lists** in the left sidebar. On narrow screens, the sidebar moves above the content and the inventory table scrolls horizontally.
+
 Type any part of an item name in **Search items** to filter the inventory alongside the category and weekly filters.
 Use **Price type filter** beside **Weekly purchases** to show sale prices, regular prices, or all prices. It matches each row's best price; items without prices appear only under **All prices**.
 The **Fridge** category replaces **Dairy**; existing items move automatically.
@@ -12,6 +14,8 @@ Use **Deal Checker** beside it for a live price per 100 g, per 100 mL, or per it
 Use **Edit** on an inventory row to update item details or manage store prices. **Save item** and **Save price** save their respective changes separately.
 Choose **Regular price** or **Sale price** when adding a price. In **Edit**, change an existing store's price type directly using its dropdown. Inventory rows label the best price; existing prices default to regular.
 Type prices directly into the **Costco** column on any inventory row. The text saves when you leave the field and does not affect **Best price**.
+
+**Current Prices** compares Google Shopping listings for seven stores in Toronto. Set `SERPER_API_KEY` in the root `.env` and restart the server. **Refresh All Prices** sends each item name to Serper (one search per item) and shows the cheapest listing per store. Listings may not match local branch prices. Results are saved separately from manual prices; stores without a listing show **No match**. If an item's lookup fails, the refresh continues and that item keeps its previous results. Only configure a paid key for deployments with trusted users.
 
 ```
 npm install

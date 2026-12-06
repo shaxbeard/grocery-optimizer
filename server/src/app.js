@@ -1,6 +1,7 @@
 import express from 'express'
 import { PACKAGE_UNITS } from '../../shared/packageUnits.js'
 import { installAuth } from './auth.js'
+import { installCurrentPrices } from './currentPrices.js'
 
 export const CATEGORIES = ['produce', 'fridge', 'meat', 'pantry', 'freezer', 'household']
 
@@ -16,7 +17,7 @@ function parsePrice(body) {
   return { store, price: body.price, price_type }
 }
 
-export function createApp(db, { behindHttpsProxy = false } = {}) {
+export function createApp(db, { behindHttpsProxy = false, serperApiKey } = {}) {
   const app = express()
   if (behindHttpsProxy) {
     app.set('trust proxy', process.env.RENDER === 'true' ? 1 : 'loopback')
@@ -27,6 +28,7 @@ export function createApp(db, { behindHttpsProxy = false } = {}) {
   }
   app.use(express.json())
   installAuth(app, db)
+  installCurrentPrices(app, db, serperApiKey)
 
   const getItem = (id, userId) => db.prepare('SELECT * FROM items WHERE id = ? AND user_id = ?').get(id, userId)
 

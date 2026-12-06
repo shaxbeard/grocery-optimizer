@@ -39,6 +39,12 @@ export function openDb(path = fileURLToPath(new URL('../../grocery.db', import.m
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (item_id, store)
     );
+    CREATE TABLE IF NOT EXISTS current_prices (
+      item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+      query TEXT NOT NULL,
+      offers TEXT NOT NULL,
+      checked_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS lists (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
