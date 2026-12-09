@@ -15,7 +15,13 @@ Use **Edit** on an inventory row to update item details or manage store prices. 
 Choose **Regular price** or **Sale price** when adding a price. In **Edit**, change an existing store's price type directly using its dropdown. Inventory rows label the best price; existing prices default to regular.
 Type prices directly into the **Costco** column on any inventory row. The text saves when you leave the field and does not affect **Best price**.
 
-**Current Prices** compares Google Shopping listings for seven stores in Toronto. Set `SERPER_API_KEY` in the root `.env` and restart the server. **Refresh All Prices** sends each item name to Serper (one search per item) and shows the cheapest listing per store. Listings may not match local branch prices. Results are saved separately from manual prices; stores without a listing show **No match**. If an item's lookup fails, the refresh continues and that item keeps its previous results. Only configure a paid key for deployments with trusted users.
+**Current Prices** compares prices across six stores in Toronto. Set `SERPER_API_KEY` in the root `.env` and restart the server. **Refresh this week's prices** runs manually and sends each item name to Serper (one search per item). The latest successful lookup time appears next to the button in Toronto time. Listings may not match local branch prices. Results are saved separately from manual prices; cells without a price show a dash (`-`). If an item's lookup fails, the refresh continues and that item keeps its previous results. Only configure a paid key for deployments with trusted users.
+
+Use the pencil icon on any cell to enter a weekly price or sale. Manual prices take priority over Google Shopping, survive refreshes, and expire at midnight Wednesday night (start of Thursday, Toronto time). **Clear override** restores the latest fetched price immediately where available. Metro and FreshCo are manual-only and show no price when an override expires.
+
+Use the category filters to narrow the Current Prices table. Refreshing prices still checks all items.
+
+Fetched prices show the listing's package size when available. Click a fetched price to open its product listing and confirm the size. Manual prices and listings without a link are shown as plain text. Refresh previously fetched prices to pick up links.
 
 ```
 npm install

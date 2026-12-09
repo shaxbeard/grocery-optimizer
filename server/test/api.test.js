@@ -7,6 +7,7 @@ import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { openDb } from '../src/db.js'
 import { claimLegacy } from '../src/claim-legacy.js'
+import { priceWeek } from '../../shared/currentPrices.js'
 
 function authenticated(app, db) {
   const username = randomBytes(8).toString('hex')
@@ -33,14 +34,17 @@ const addItem = async (body = {}) =>
 describe('current prices', () => {
   // Listing shapes captured from a live Serper Shopping response for "broccoli" in Toronto.
   const listings = [
-    { title: 'Broccoli Crowns each', source: 'Walmart.ca', price: '$2.44' },
-    { title: 'Organic broccoli', source: 'Walmart.ca', price: '$4.93' },
-    { title: 'Jardins Cousineau Broccoli Crown', source: 'foodbasics.ca', price: '$1.44' },
+    { title: 'Broccoli Crowns each', source: 'Walmart.ca', price: '$2.44', link: 'https://www.walmart.ca/en/ip/broccoli-crowns' },
+    { title: 'Organic broccoli', source: 'Walmart.ca', price: '$4.93', link: 'https://www.walmart.ca/en/ip/organic-broccoli' },
+    { title: 'Jardins Cousineau Broccoli Crown', source: 'foodbasics.ca', price: '$1.44', link: 'javascript:void(0)' },
     { title: 'Broccoli Florets', source: 'Voil\u00e0 by Sobeys', price: '$4.99' },
     { title: 'PC Broccoli', source: 'nofrills.ca', price: '$1,002.50' },
     { title: 'Broccoli', source: 'Metropolitan Market', price: '$1.00' },
-    { title: 'Broccoli', source: 'Loblaws', price: 'US$1.00' },
+    { title: 'Broccoli', source: 'Walmart.ca', price: 'US$1.00' },
+    { title: 'Broccoli', source: 'Loblaws', price: '$1.99' },
     { title: 'Broccoli', source: 'Save-On-Foods', price: '$2.46' },
+    { title: 'Broccoli', source: 'Metro', price: '$2.45' },
+    { title: 'Broccoli', source: 'FreshCo', price: '$2.35' },
   ]
 
   it('makes one Toronto query per item and saves the cheapest listing per tracked store for its owner', async () => {
@@ -61,7 +65,7 @@ describe('current prices', () => {
         itemId: item.id,
         checkedAt: expect.any(Number),
         offers: {
-          Walmart: { title: 'Broccoli Crowns each', price: 2.44 },
+          Walmart: { title: 'Broccoli Crowns each', price: 2.44, link: 'https://www.walmart.ca/en/ip/broccoli-crowns' },
           'Food Basics': { title: 'Jardins Cousineau Broccoli Crown', price: 1.44 },
           Sobeys: { title: 'Broccoli Florets', price: 4.99 },
           'No Frills': { title: 'PC Broccoli', price: 1002.5 },
@@ -75,6 +79,14 @@ describe('current prices', () => {
       expect((await other.get('/api/current-prices')).body).toEqual([])
       expect((await owner.get('/api/current-prices')).body).toEqual([refreshed.body])
       expect((await owner.get('/api/items')).body[0].best).toMatchObject({ store: 'Market', price: 4 })
+
+      const overrideUrl = `/api/current-prices/${item.id}/override`
+      expect((await owner.put(overrideUrl).send({ store: 'Walmart', price: 1.99 })).status).toBe(200)
+      db.prepare('UPDATE current_prices SET checked_at = 0 WHERE item_id = ?').run(item.id)
+      expect((await owner.post(url)).body.offers.Walmart.price).toBe(2.44)
+      expect((await owner.get('/api/current-prices/overrides')).body).toEqual([
+        { itemId: item.id, store: 'Walmart', price: 1.99, week: priceWeek() },
+      ])
 
       db.prepare('UPDATE current_prices SET checked_at = 0 WHERE item_id = ?').run(item.id)
       shopping.mockImplementation(async () => Response.json({ message: 'Rate limit: internal provider details' }, { status: 429 }))
@@ -94,6 +106,34 @@ describe('current prices', () => {
     const item = await addItem()
     expect((await api.post(`/api/current-prices/${item.id}/refresh`)).status).toBe(503)
     expect((await api.get('/api/current-prices')).body).toEqual([])
+  })
+
+  it('scopes overrides to the owner and expires them at the start of Thursday in Toronto', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-07-09T03:59:59Z'))
+      const item = await addItem()
+      const other = authenticated(app, db).agent
+      const url = `/api/current-prices/${item.id}/override`
+      const results = '/api/current-prices/overrides'
+      const manual = { store: 'FreshCo', price: 2.49 }
+      expect((await other.put(url).send(manual)).status).toBe(404)
+      for (const patch of [{ ...manual, price: -1 }, { ...manual, price: 1.234 }, { ...manual, store: 'Unknown' }]) {
+        expect((await api.put(url).send(patch)).status).toBe(400)
+      }
+      expect((await api.put(url).send(manual)).body).toEqual({ itemId: item.id, ...manual, week: '2026-07-02' })
+      expect((await api.put(url).send({ store: 'Metro', price: 0 })).status).toBe(200)
+      expect((await api.get(results)).body).toHaveLength(2)
+      expect((await other.get(results)).body).toEqual([])
+      expect((await api.put(url).send({ store: 'Metro', price: null })).status).toBe(204)
+      expect((await api.get(results)).body).toHaveLength(1)
+      vi.setSystemTime(new Date('2026-07-09T04:00:00Z'))
+      expect((await api.get(results)).body).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(priceWeek(new Date('2026-12-10T04:59:59Z'))).toBe('2026-12-03')
+    expect(priceWeek(new Date('2026-12-10T05:00:00Z'))).toBe('2026-12-10')
   })
 })
 

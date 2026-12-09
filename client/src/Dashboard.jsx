@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { PACKAGE_UNITS } from '../../shared/packageUnits.js'
 import { api, CATEGORIES, money } from './api'
+import CategoryFilters from './CategoryFilters'
 import DealChecker from './DealChecker'
 
 function UnitPrice({ price, item }) {
@@ -301,13 +302,7 @@ export default function Dashboard({ items, refresh }) {
           <input type="search" placeholder="Item name" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
       </div>
-      <div className="filters" role="group" aria-label="Category filter">
-        {['all', ...CATEGORIES].map((c) => (
-          <button key={c} className={filter === c ? 'chip active' : 'chip'} onClick={() => setFilter(c)}>
-            {c}
-          </button>
-        ))}
-      </div>
+      <CategoryFilters value={filter} onChange={setFilter} />
       <div className="filters" role="group" aria-label="View">
         <button className={weeklyOnly ? 'chip' : 'chip active'} onClick={() => setWeeklyOnly(false)}>
           all items

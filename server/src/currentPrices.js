@@ -1,4 +1,4 @@
-import { SHOPPING_LOCATION, STORES } from '../../shared/currentPrices.js'
+import { MANUAL_ONLY_STORES, priceWeek, SHOPPING_LOCATION, STORES } from '../../shared/currentPrices.js'
 
 // Lowercase, strip accents, and reduce punctuation to spaces: "Voilà by Sobeys" -> "voila by sobeys".
 const normalize = (text) => ` ${text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `
@@ -53,8 +53,12 @@ async function searchPrices(apiKey, query) {
     if (typeof listing?.source !== 'string' || typeof listing.title !== 'string' || typeof listing.price !== 'string') continue
     const store = matchStore(listing.source)
     const price = parsePrice(listing.price)
-    if (!store || price === null) continue
-    if (!offers[store] || price < offers[store].price) offers[store] = { title: listing.title.slice(0, 300), price }
+    if (!store || MANUAL_ONLY_STORES.includes(store) || price === null) continue
+    if (!offers[store] || price < offers[store].price) {
+      const url = typeof listing.link === 'string' ? URL.parse(listing.link) : null
+      const link = url?.protocol === 'https:' && !url.username && !url.password ? url.href : null
+      offers[store] = { title: listing.title.slice(0, 300), price, ...(link && { link }) }
+    }
   }
   return offers
 }
@@ -75,10 +79,40 @@ export function installCurrentPrices(app, db, apiKey) {
   const itemQuery = (item) => item.name.trim().slice(0, 160)
   const hasSnapshot = (item) => item.query === itemQuery(item)
   const snapshot = (item) => ({ itemId: item.id, offers: JSON.parse(item.offers), checkedAt: item.checked_at })
+  const readOverrides = db.prepare(
+    `SELECT p.item_id AS itemId, p.store, p.price, p.week
+     FROM current_price_overrides p JOIN items i ON i.id = p.item_id WHERE i.user_id = ? AND p.week = ?`
+  )
+  const writeOverride = db.prepare(
+    `INSERT INTO current_price_overrides (item_id, store, price, week) VALUES (?, ?, ?, ?)
+     ON CONFLICT(item_id, store) DO UPDATE SET price = excluded.price, week = excluded.week`
+  )
+  const deleteOverride = db.prepare('DELETE FROM current_price_overrides WHERE item_id = ? AND store = ?')
   let refreshing = false
 
   app.get('/api/current-prices', (req, res) => {
     res.json(read.all(req.userId).filter(hasSnapshot).map(snapshot))
+  })
+
+  app.get('/api/current-prices/overrides', (req, res) => {
+    res.json(readOverrides.all(req.userId, priceWeek()))
+  })
+
+  app.put('/api/current-prices/:id/override', (req, res) => {
+    const item = get.get(req.userId, req.params.id)
+    if (!item) return res.status(404).json({ error: 'Item not found' })
+    const { store, price } = req.body ?? {}
+    if (!STORES.includes(store)) return res.status(400).json({ error: 'Unknown store' })
+    if (price === null) {
+      deleteOverride.run(item.id, store)
+      return res.status(204).end()
+    }
+    if (typeof price !== 'number' || price < 0 || !Number.isSafeInteger(Math.round(price * 100)) || Number(price.toFixed(2)) !== price) {
+      return res.status(400).json({ error: 'Enter a non-negative price with at most two decimal places' })
+    }
+    const week = priceWeek()
+    writeOverride.run(item.id, store, price, week)
+    res.json({ itemId: item.id, store, price, week })
   })
 
   app.post('/api/current-prices/:id/refresh', async (req, res) => {

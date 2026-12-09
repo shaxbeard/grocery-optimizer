@@ -45,6 +45,13 @@ export function openDb(path = fileURLToPath(new URL('../../grocery.db', import.m
       offers TEXT NOT NULL,
       checked_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS current_price_overrides (
+      item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+      store TEXT NOT NULL,
+      price REAL NOT NULL CHECK (price >= 0),
+      week TEXT NOT NULL,
+      PRIMARY KEY (item_id, store)
+    );
     CREATE TABLE IF NOT EXISTS lists (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
