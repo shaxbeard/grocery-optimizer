@@ -279,15 +279,16 @@ describe('items', () => {
 
       const other = authenticated(app, db)
       const item = await addItem({ initial_price: { store: 'Market', price: 4 }, user_id: other.id })
-      const list = (await api.post('/api/lists/from-inventory')).body
+      const { required: list } = (await api.post('/api/lists/from-inventory')).body
       const entry = list.items[0].list_item_id
       expect((await other.agent.get('/api/items?category=fridge')).body).toEqual([])
       expect((await other.agent.get('/api/lists')).body).toEqual([])
       expect((await other.agent.get(`/api/lists/${list.id}`)).status).toBe(404)
       expect((await other.agent.put(`/api/items/${item.id}`).send({ name: 'Other' })).status).toBe(404)
       expect((await other.agent.put(`/api/items/${item.id}/prices`).send({ store: 'Market', price: 1 })).status).toBe(404)
-      const otherList = (await other.agent.post('/api/lists/from-inventory')).body
+      const { required: otherList, optional: otherOptional } = (await other.agent.post('/api/lists/from-inventory')).body
       expect(otherList.items).toEqual([])
+      expect(otherOptional.items).toEqual([])
       expect((await other.agent.post(`/api/lists/${otherList.id}/items`).send({ item_id: item.id })).status).toBe(400)
       expect((await other.agent.put(`/api/list-items/${entry}/purchased`).send({ purchased: true })).status).toBe(404)
       await other.agent.delete(`/api/list-items/${entry}`)
@@ -387,13 +388,34 @@ describe('shopping lists', () => {
     expect((await api.get('/api/lists')).body).toHaveLength(0)
   })
 
-  it('generates a list from low-stock items', async () => {
-    await addItem({ name: 'Milk', quantity: 1, target: 3 })
-    await addItem({ name: 'Rice', category: 'pantry', quantity: 5, target: 2 })
+  it('generates separate Required and Optional lists from the current inventory', async () => {
+    await addItem({ name: 'Milk', quantity: 1, target: 3, max_buy: 4 })
+    await addItem({ name: 'Rice', category: 'pantry', quantity: 5, target: 2, max_buy: 8 })
+    await addItem({ name: 'Soap', category: 'household', quantity: 2, target: 3, max_buy: 2 })
+    const { agent: other } = authenticated(app, db)
+    await other.post('/api/items').send({ name: 'Other inventory', target: 2, max_buy: 4 })
     const res = await api.post('/api/lists/from-inventory')
     expect(res.status).toBe(201)
-    expect(res.body.items).toHaveLength(1)
-    expect(res.body.items[0]).toMatchObject({ name: 'Milk', list_quantity: 2, purchased: false })
+    const { required, optional } = res.body
+    expect(required).toMatchObject({ name: expect.stringMatching(/^Required /), items: [
+      { name: 'Milk', list_quantity: 2, purchased: false },
+      { name: 'Soap', list_quantity: 1, purchased: false },
+    ] })
+    expect(optional).toMatchObject({ name: expect.stringMatching(/^Optional /), items: [
+      { name: 'Milk', list_quantity: 3, purchased: false },
+      { name: 'Rice', list_quantity: 3, purchased: false },
+    ] })
+    expect((await api.get('/api/lists')).body.map(({ id }) => id)).toEqual([required.id, optional.id])
+    expect((await other.get(`/api/lists/${optional.id}`)).status).toBe(404)
+  })
+
+  it('saves a new pair each time even when both lists are empty', async () => {
+    const first = (await api.post('/api/lists/from-inventory')).body
+    const second = (await api.post('/api/lists/from-inventory')).body
+    expect(second).toMatchObject({ required: { items: [] }, optional: { items: [] } })
+    expect((await api.get('/api/lists')).body.map(({ id }) => id)).toEqual([
+      second.required.id, second.optional.id, first.required.id, first.optional.id,
+    ])
   })
 
   it('adds and removes list items', async () => {
@@ -410,7 +432,7 @@ describe('shopping lists', () => {
 
   it('updates inventory when marking purchased and reverts when unmarked', async () => {
     const item = await addItem({ quantity: 1, target: 3 })
-    const list = (await api.post('/api/lists/from-inventory')).body
+    const { required: list } = (await api.post('/api/lists/from-inventory')).body
     const liId = list.items[0].list_item_id
 
     const bought = await api.put(`/api/list-items/${liId}/purchased`).send({ purchased: true })

@@ -231,15 +231,30 @@ describe('Dashboard', () => {
   })
 
   it('updates inventory quantity on blur', async () => {
-    api.updateItem.mockResolvedValue({})
-    const refresh = vi.fn()
-    render(<Dashboard items={[item()]} refresh={refresh} />)
+    const saveNumber = vi.fn().mockResolvedValue(undefined)
+    render(<Dashboard items={[item()]} refresh={vi.fn()} saveNumber={saveNumber} />)
     const input = screen.getByLabelText('Milk quantity')
     await userEvent.clear(input)
     await userEvent.type(input, '5')
     await userEvent.tab()
-    expect(api.updateItem).toHaveBeenCalledWith(1, { quantity: 5 })
-    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    expect(saveNumber).toHaveBeenCalledWith(1, 'quantity', 5)
+  })
+
+  it('keeps a failed Max Buy edit visible and allows retrying it', async () => {
+    const saveNumber = vi.fn()
+      .mockRejectedValueOnce(new Error('Could not save Max Buy'))
+      .mockResolvedValueOnce(undefined)
+    render(<Dashboard items={[item({ max_buy: 0 })]} refresh={vi.fn()} saveNumber={saveNumber} />)
+    const input = screen.getByLabelText('Milk max buy')
+    await userEvent.clear(input)
+    await userEvent.type(input, '4')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Max Buy')
+    expect(input).toHaveValue(4)
+
+    await userEvent.keyboard('{Enter}')
+    expect(saveNumber).toHaveBeenCalledTimes(2)
+    expect(saveNumber).toHaveBeenLastCalledWith(1, 'max_buy', 4)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('still shows a price per 100 g for an item measured in grams', () => {

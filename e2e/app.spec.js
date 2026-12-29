@@ -298,26 +298,98 @@ test('full grocery workflow', async ({ page }) => {
   await page.getByLabel('Milk quantity').fill('1')
   await page.getByLabel('Milk quantity').blur()
   await expect(page.getByLabel('Milk quantity')).toHaveValue('1')
+  const maxBuy = page.getByLabel('Milk max buy')
+  await expect(maxBuy).toHaveValue('0')
+  const savedLimit = async () => {
+    const items = await (await page.request.get('/api/items')).json()
+    return items.find((item) => item.name === 'Milk').max_buy
+  }
+  await maxBuy.hover()
+  const inputBox = await maxBuy.boundingBox()
+  await maxBuy.click({ position: { x: inputBox.width - 14, y: inputBox.height / 2 - 4 } })
+  await expect(maxBuy).toHaveValue('1')
+  await expect(maxBuy).toBeFocused()
+  await expect.poll(savedLimit).toBe(1)
+  await maxBuy.click({ position: { x: inputBox.width - 14, y: inputBox.height / 2 + 4 } })
+  await expect(maxBuy).toHaveValue('0')
+  await expect(maxBuy).toBeFocused()
+  await expect.poll(savedLimit).toBe(0)
+  const itemPath = /\/api\/items\/\d+$/
+  const { promise: firstSaveStarted, resolve: startFirstSave } = Promise.withResolvers()
+  const { promise: releaseFirstSave, resolve: finishFirstSave } = Promise.withResolvers()
+  await page.route(itemPath, async (route) => {
+    if (route.request().method() === 'PUT' && route.request().postDataJSON().max_buy === 5) {
+      startFirstSave()
+      await releaseFirstSave
+    }
+    await route.continue()
+  })
+  await maxBuy.fill('5')
+  await firstSaveStarted
+  await maxBuy.fill('0')
+  const firstSave = page.waitForResponse((response) =>
+    itemPath.test(response.url()) && response.request().method() === 'PUT' && response.request().postDataJSON().max_buy === 5)
+  finishFirstSave()
+  expect((await firstSave).ok()).toBe(true)
+  await expect.poll(savedLimit).toBe(0)
+  await expect(maxBuy).toHaveValue('0')
+  await page.unroute(itemPath)
+  const savedMaxBuy = page.waitForResponse((response) =>
+    itemPath.test(response.url()) && response.request().method() === 'PUT' && response.request().postDataJSON().max_buy === 5)
+  await maxBuy.fill('5')
+  await maxBuy.press('Enter')
+  expect((await savedMaxBuy).ok()).toBe(true)
+  await page.reload()
+  await expect(page.getByLabel('Milk max buy')).toHaveValue('5')
 
-  // Generate list from inventory
+  // Generate while the latest Max Buy edit is still in flight.
+  const { promise: lastSaveStarted, resolve: startLastSave } = Promise.withResolvers()
+  const { promise: releaseLastSave, resolve: finishLastSave } = Promise.withResolvers()
+  await page.route(itemPath, async (route) => {
+    if (route.request().method() === 'PUT' && route.request().postDataJSON().max_buy === 6) {
+      startLastSave()
+      await releaseLastSave
+    }
+    await route.continue()
+  })
+  await maxBuy.press('ArrowUp')
+  await lastSaveStarted
   await page.getByRole('button', { name: 'Shopping Lists' }).click()
-  await page.getByRole('button', { name: 'Generate from inventory' }).click()
-  await expect(page.getByRole('checkbox', { name: /Milk/ })).toBeVisible()
-  await expect(page.getByText('Estimated total: $5.50')).toBeVisible()
+  const generate = page.getByRole('button', { name: 'Generate from inventory' })
+  await generate.click()
+  await expect(generate).toBeDisabled()
+  finishLastSave()
+  const requiredList = page.getByRole('region', { name: /^Required/ })
+  const optionalList = page.getByRole('region', { name: /^Optional/ })
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([/^Required/, /^Optional/])
+  await expect(requiredList.getByRole('checkbox', { name: /Milk x 2/ })).toBeVisible()
+  await expect(optionalList.getByRole('checkbox', { name: /Milk x 5/ })).toBeVisible()
+  await expect(requiredList.getByText('Estimated total: $5.50')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Select list' })).toHaveCount(0)
 
   // Purchase updates inventory
-  await page.getByRole('checkbox').click()
-  await expect(page.getByRole('checkbox')).toBeChecked()
+  await requiredList.getByRole('checkbox').click()
+  await expect(requiredList.getByRole('checkbox')).toBeChecked()
   await page.getByRole('button', { name: 'Inventory', exact: true }).click()
   await expect(page.getByLabel('Milk quantity')).toHaveValue('3')
 
-  // Manual list
+  // Delete only the selected list, and verify it stays deleted after reload.
   await page.getByRole('button', { name: 'Shopping Lists' }).click()
+  await optionalList.getByRole('button', { name: 'Delete list' }).click()
+  await expect(optionalList).toHaveCount(0)
+  await expect(requiredList.getByRole('checkbox')).toBeChecked()
+  await page.reload()
+  await page.getByRole('button', { name: 'Shopping Lists' }).click()
+  await expect(requiredList.getByRole('checkbox')).toBeChecked()
+  await expect(optionalList).toHaveCount(0)
+
+  // Manual list
   await page.getByLabel('New list name').fill('Party')
   await page.getByRole('button', { name: 'Create list' }).click()
-  await page.getByLabel('Item to add').selectOption({ label: 'Soap' })
-  await page.getByRole('button', { name: 'Add to list' }).click()
-  await expect(page.getByRole('checkbox', { name: /Soap/ })).toBeVisible()
+  const partyList = page.getByRole('region', { name: 'Party' })
+  await partyList.getByLabel('Item to add').selectOption({ label: 'Soap' })
+  await partyList.getByRole('button', { name: 'Add to list' }).click()
+  await expect(partyList.getByRole('checkbox', { name: /Soap/ })).toBeVisible()
 
   await signOut.click()
   await createAccount('second-shopper')

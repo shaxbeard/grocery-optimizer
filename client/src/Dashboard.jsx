@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { PACKAGE_UNITS } from '../../shared/packageUnits.js'
 import { api, CATEGORIES, money } from './api'
 import CategoryFilters from './CategoryFilters'
@@ -80,20 +80,47 @@ function Prices({ item, refresh }) {
   )
 }
 
-function NumberCell({ item, field, label = field, refresh }) {
+function NumberCell({ item, field, label = field, saveNumber }) {
+  const [draft, setDraft] = useState(null)
+  const submitted = useRef(null)
+
+  async function save(edit, validate = true) {
+    if (!edit || submitted.current === edit) return
+    const value = Number(edit.text)
+    if (edit.text === '' || !Number.isFinite(value) || value < 0) {
+      if (validate) setDraft({ ...edit, error: 'Enter a number of 0 or greater.' })
+      return
+    }
+
+    submitted.current = edit
+    try {
+      await saveNumber(item.id, field, value)
+      setDraft((current) => current === edit ? null : current)
+    } catch (err) {
+      setDraft((current) => current === edit ? { ...current, error: err.message } : current)
+    }
+  }
+
   return (
-    <input
-      type="number"
-      min="0"
-      step="any"
-      aria-label={`${item.name} ${label}`}
-      defaultValue={item[field]}
-      key={item[field]}
-      onBlur={(e) => {
-        const value = Number(e.target.value)
-        if (value !== item[field] && e.target.value !== '') api.updateItem(item.id, { [field]: value }).then(refresh)
-      }}
-    />
+    <>
+      <input
+        type="number"
+        min="0"
+        step="any"
+        aria-label={`${item.name} ${label}`}
+        aria-invalid={Boolean(draft?.error)}
+        value={draft?.text ?? item[field] ?? ''}
+        onChange={(e) => {
+          const edit = { text: e.target.value }
+          setDraft(edit)
+          if (field === 'max_buy') save(edit, false)
+        }}
+        onBlur={() => save(draft)}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+      />
+      {draft && draft === submitted.current && <span role="status" className="muted">Saving...</span>}
+      {draft?.error && <span role="alert" className="error">{draft.error}</span>}
+    </>
   )
 }
 
@@ -279,7 +306,7 @@ function EditCells({ item, refresh, onDone }) {
   )
 }
 
-export default function Dashboard({ items, refresh }) {
+export default function Dashboard({ items, refresh, saveNumber }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [editing, setEditing] = useState(null)
@@ -368,10 +395,10 @@ export default function Dashboard({ items, refresh }) {
                     )}
                   </td>
                   <td className="muted">{item.category}</td>
-                  <td><NumberCell item={item} field="quantity" refresh={refresh} /></td>
-                  <td><NumberCell item={item} field="target" refresh={refresh} /></td>
-                  <td><NumberCell item={item} field="per_week" label="per week" refresh={refresh} /></td>
-                  <td><NumberCell item={item} field="max_buy" label="max buy" refresh={refresh} /></td>
+                  <td><NumberCell item={item} field="quantity" saveNumber={saveNumber} /></td>
+                  <td><NumberCell item={item} field="target" saveNumber={saveNumber} /></td>
+                  <td><NumberCell item={item} field="per_week" label="per week" saveNumber={saveNumber} /></td>
+                  <td><NumberCell item={item} field="max_buy" label="max buy" saveNumber={saveNumber} /></td>
                   <td>
                     {item.best ? (
                       <>

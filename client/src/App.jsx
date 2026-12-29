@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import Onboarding from './Onboarding'
 import Dashboard from './Dashboard'
@@ -102,6 +102,22 @@ function Groceries({ username, onSignOut, signingOut }) {
   const [error, setError] = useState('')
 
   const refresh = () => api.items().then((data) => { setItems(data); setError('') }).catch((err) => setError(err.message))
+  const pendingNumbers = useRef(new Map())
+
+  function saveNumber(id, field, value) {
+    const key = `${id}:${field}`
+    const pending = pendingNumbers.current
+    const previous = pending.get(key)
+    const write = async () => {
+      const saved = await api.updateItem(id, { [field]: value })
+      setItems((current) => current.map((item) => item.id === id ? { ...item, [field]: saved[field] } : item))
+    }
+    const next = (previous ? previous.then(write, write) : write()).finally(() => {
+      if (pending.get(key) === next) pending.delete(key)
+    })
+    pending.set(key, next)
+    return next
+  }
   useEffect(() => {
     refresh()
   }, [])
@@ -136,9 +152,9 @@ function Groceries({ username, onSignOut, signingOut }) {
         ) : items.length === 0 ? (
           <Onboarding refresh={refresh} />
         ) : tab === 'dashboard' ? (
-          <Dashboard items={items} refresh={refresh} />
+          <Dashboard items={items} refresh={refresh} saveNumber={saveNumber} />
         ) : (
-          <Lists items={items} refresh={refresh} />
+          <Lists items={items} refresh={refresh} waitForInventorySaves={() => Promise.all(pendingNumbers.current.values())} />
         )}
       </main>
     </>

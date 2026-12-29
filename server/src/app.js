@@ -150,7 +150,7 @@ export function createApp(db, { behindHttpsProxy = false, serperApiKey } = {}) {
     WHERE l.user_id = ? AND i.user_id = ?`
 
   app.get('/api/lists', (req, res) => {
-    res.json(db.prepare('SELECT * FROM lists WHERE user_id = ? ORDER BY id DESC').all(req.userId))
+    res.json(db.prepare('SELECT * FROM lists WHERE user_id = ? ORDER BY id DESC').all(req.userId).map(listWithItems))
   })
 
   app.get('/api/lists/:id', (req, res) => {
@@ -167,16 +167,24 @@ export function createApp(db, { behindHttpsProxy = false, serperApiKey } = {}) {
   })
 
   app.post('/api/lists/from-inventory', (req, res) => {
-    const name = `Shopping list ${new Date().toISOString().slice(0, 10)}`
-    const list = db.transaction(() => {
-      const { lastInsertRowid } = insertList.run(name, req.userId)
+    const date = new Date().toISOString().slice(0, 10)
+    const lists = db.transaction(() => {
+      const { lastInsertRowid: optionalId } = insertList.run(`Optional (${date})`, req.userId)
+      const { lastInsertRowid: requiredId } = insertList.run(`Required (${date})`, req.userId)
       db.prepare(
         `INSERT INTO list_items (list_id, item_id, quantity)
          SELECT ?, id, target - quantity FROM items WHERE quantity < target AND user_id = ?`
-      ).run(lastInsertRowid, req.userId)
-      return getList(lastInsertRowid, req.userId)
+      ).run(requiredId, req.userId)
+      db.prepare(
+        `INSERT INTO list_items (list_id, item_id, quantity)
+         SELECT ?, id, max_buy - quantity FROM items WHERE quantity < max_buy AND user_id = ?`
+      ).run(optionalId, req.userId)
+      return {
+        required: listWithItems(getList(requiredId, req.userId)),
+        optional: listWithItems(getList(optionalId, req.userId)),
+      }
     })()
-    res.status(201).json(listWithItems(list))
+    res.status(201).json(lists)
   })
 
   app.delete('/api/lists/:id', (req, res) => {
