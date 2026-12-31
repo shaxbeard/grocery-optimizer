@@ -388,7 +388,7 @@ describe('shopping lists', () => {
     expect((await api.get('/api/lists')).body).toHaveLength(0)
   })
 
-  it('generates separate Required and Optional lists from the current inventory', async () => {
+  it('generates separate Needed Now and Stock Up if On Sale lists from the current inventory', async () => {
     await addItem({ name: 'Milk', quantity: 1, target: 3, max_buy: 4 })
     await addItem({ name: 'Rice', category: 'pantry', quantity: 5, target: 2, max_buy: 8 })
     await addItem({ name: 'Soap', category: 'household', quantity: 2, target: 3, max_buy: 2 })
@@ -397,15 +397,18 @@ describe('shopping lists', () => {
     const res = await api.post('/api/lists/from-inventory')
     expect(res.status).toBe(201)
     const { required, optional } = res.body
-    expect(required).toMatchObject({ name: expect.stringMatching(/^Required /), items: [
+    expect(required).toMatchObject({ name: expect.stringMatching(/^Needed Now \(\d{4}-\d{2}-\d{2}\)$/), items: [
       { name: 'Milk', list_quantity: 2, purchased: false },
       { name: 'Soap', list_quantity: 1, purchased: false },
     ] })
-    expect(optional).toMatchObject({ name: expect.stringMatching(/^Optional /), items: [
+    expect(optional).toMatchObject({ name: expect.stringMatching(/^Stock Up if On Sale \(\d{4}-\d{2}-\d{2}\)$/), items: [
       { name: 'Milk', list_quantity: 3, purchased: false },
       { name: 'Rice', list_quantity: 3, purchased: false },
     ] })
-    expect((await api.get('/api/lists')).body.map(({ id }) => id)).toEqual([required.id, optional.id])
+    expect((await api.get('/api/lists')).body).toMatchObject([
+      { id: required.id, name: required.name },
+      { id: optional.id, name: optional.name },
+    ])
     expect((await other.get(`/api/lists/${optional.id}`)).status).toBe(404)
   })
 

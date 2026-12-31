@@ -102,20 +102,20 @@ function Groceries({ username, onSignOut, signingOut }) {
   const [error, setError] = useState('')
 
   const refresh = () => api.items().then((data) => { setItems(data); setError('') }).catch((err) => setError(err.message))
-  const pendingNumbers = useRef(new Map())
+  const pendingSaves = useRef(new Map())
 
-  function saveNumber(id, field, value) {
-    const key = `${id}:${field}`
-    const pending = pendingNumbers.current
-    const previous = pending.get(key)
+  function saveItem(id, changes) {
+    const pending = pendingSaves.current
+    const previous = pending.get(id)
     const write = async () => {
-      const saved = await api.updateItem(id, { [field]: value })
-      setItems((current) => current.map((item) => item.id === id ? { ...item, [field]: saved[field] } : item))
+      const saved = await api.updateItem(id, changes)
+      const fields = Object.fromEntries(Object.keys(changes).map((field) => [field, saved[field]]))
+      setItems((current) => current.map((item) => item.id === id ? { ...item, ...fields } : item))
     }
     const next = (previous ? previous.then(write, write) : write()).finally(() => {
-      if (pending.get(key) === next) pending.delete(key)
+      if (pending.get(id) === next) pending.delete(id)
     })
-    pending.set(key, next)
+    pending.set(id, next)
     return next
   }
   useEffect(() => {
@@ -152,9 +152,9 @@ function Groceries({ username, onSignOut, signingOut }) {
         ) : items.length === 0 ? (
           <Onboarding refresh={refresh} />
         ) : tab === 'dashboard' ? (
-          <Dashboard items={items} refresh={refresh} saveNumber={saveNumber} />
+          <Dashboard items={items} refresh={refresh} saveItem={saveItem} />
         ) : (
-          <Lists items={items} refresh={refresh} waitForInventorySaves={() => Promise.all(pendingNumbers.current.values())} />
+          <Lists items={items} refresh={refresh} waitForInventorySaves={() => Promise.all(pendingSaves.current.values())} />
         )}
       </main>
     </>

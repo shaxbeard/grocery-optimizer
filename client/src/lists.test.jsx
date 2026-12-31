@@ -35,8 +35,8 @@ it('marking purchased calls the api and refreshes inventory', async () => {
 it('shows both generated lists in order and deletes only the selected card', async () => {
   api.lists.mockResolvedValue([])
   api.generateLists.mockResolvedValue({
-    required: { id: 2, name: 'Required', items: [li] },
-    optional: { id: 1, name: 'Optional', items: [] },
+    required: { id: 2, name: 'Needed Now', items: [li] },
+    optional: { id: 1, name: 'Stock Up if On Sale', items: [] },
   })
   api.deleteList.mockResolvedValue(null)
   let finishSave
@@ -48,8 +48,8 @@ it('shows both generated lists in order and deletes only the selected card', asy
   expect(generate).toBeDisabled()
   expect(api.generateLists).not.toHaveBeenCalled()
   finishSave()
-  const required = await screen.findByRole('region', { name: 'Required' })
-  const optional = screen.getByRole('region', { name: 'Optional' })
+  const required = await screen.findByRole('region', { name: 'Needed Now' })
+  const optional = screen.getByRole('region', { name: 'Stock Up if On Sale' })
   expect(screen.getAllByRole('region')).toEqual([required, optional])
   expect(screen.queryByRole('combobox', { name: 'Select list' })).not.toBeInTheDocument()
 

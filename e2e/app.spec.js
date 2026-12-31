@@ -117,7 +117,7 @@ test('full grocery workflow', async ({ page }) => {
   const costcoHeader = page.getByRole('columnheader', { name: 'Costco', exact: true })
   await expect(costcoHeader).toBeVisible()
   const costcoWidth = (await costcoHeader.boundingBox()).width
-  for (const name of ['Have', 'Need', 'Per week', 'Max buy']) {
+  for (const name of ['Have', 'Need', 'Per week']) {
     const width = (await page.getByRole('columnheader', { name, exact: true }).boundingBox()).width
     expect(Math.abs(costcoWidth - width)).toBeLessThan(1)
   }
@@ -219,8 +219,17 @@ test('full grocery workflow', async ({ page }) => {
   await expect(milk).toBeVisible()
 
   // Weekly purchases
-  await page.getByLabel('Apples weekly').click()
-  await expect(page.getByLabel('Apples weekly')).toBeChecked()
+  const editApples = page.getByRole('row', { name: /Apples/ }).getByRole('button', { name: 'Edit', exact: true })
+  await editApples.click()
+  const weeklyPurchase = page.getByRole('checkbox', { name: 'Weekly Purchase?', exact: true })
+  const stockUpToggle = page.getByRole('checkbox', { name: 'Stock Up if On Sale?', exact: true })
+  await expect(weeklyPurchase).not.toBeChecked()
+  const stockUpBox = await stockUpToggle.boundingBox()
+  expect((await weeklyPurchase.boundingBox()).y - (stockUpBox.y + stockUpBox.height)).toBeGreaterThanOrEqual(16)
+  await weeklyPurchase.check()
+  await page.getByRole('button', { name: 'Save item', exact: true }).click()
+  await expect(editApples).toBeVisible()
+  await page.reload()
   await page.getByLabel('Apples per week').fill('4')
   await page.getByLabel('Apples per week').blur()
   await page.getByRole('button', { name: 'weekly purchases' }).click()
@@ -298,51 +307,34 @@ test('full grocery workflow', async ({ page }) => {
   await page.getByLabel('Milk quantity').fill('1')
   await page.getByLabel('Milk quantity').blur()
   await expect(page.getByLabel('Milk quantity')).toHaveValue('1')
-  const maxBuy = page.getByLabel('Milk max buy')
-  await expect(maxBuy).toHaveValue('0')
-  const savedLimit = async () => {
-    const items = await (await page.request.get('/api/items')).json()
-    return items.find((item) => item.name === 'Milk').max_buy
-  }
-  await maxBuy.hover()
-  const inputBox = await maxBuy.boundingBox()
-  await maxBuy.click({ position: { x: inputBox.width - 14, y: inputBox.height / 2 - 4 } })
-  await expect(maxBuy).toHaveValue('1')
-  await expect(maxBuy).toBeFocused()
-  await expect.poll(savedLimit).toBe(1)
-  await maxBuy.click({ position: { x: inputBox.width - 14, y: inputBox.height / 2 + 4 } })
-  await expect(maxBuy).toHaveValue('0')
-  await expect(maxBuy).toBeFocused()
-  await expect.poll(savedLimit).toBe(0)
-  const itemPath = /\/api\/items\/\d+$/
-  const { promise: firstSaveStarted, resolve: startFirstSave } = Promise.withResolvers()
-  const { promise: releaseFirstSave, resolve: finishFirstSave } = Promise.withResolvers()
-  await page.route(itemPath, async (route) => {
-    if (route.request().method() === 'PUT' && route.request().postDataJSON().max_buy === 5) {
-      startFirstSave()
-      await releaseFirstSave
-    }
-    await route.continue()
-  })
+  await expect(table.getByRole('columnheader', { name: 'Max Buy', exact: true })).toHaveCount(0)
+  const stockUp = page.getByRole('checkbox', { name: 'Stock Up if On Sale?', exact: true })
+  const maxBuy = page.getByLabel('Max Buy', { exact: true })
+  const saveItem = page.getByRole('button', { name: 'Save item', exact: true })
+  const editMilk = milk.getByRole('button', { name: 'Edit', exact: true })
+  await expect(stockUp).toHaveCount(0)
+  await editMilk.click()
+  await expect(stockUp).not.toBeChecked()
+  await expect(maxBuy).toHaveCount(0)
+  await stockUp.check()
   await maxBuy.fill('5')
-  await firstSaveStarted
-  await maxBuy.fill('0')
-  const firstSave = page.waitForResponse((response) =>
-    itemPath.test(response.url()) && response.request().method() === 'PUT' && response.request().postDataJSON().max_buy === 5)
-  finishFirstSave()
-  expect((await firstSave).ok()).toBe(true)
-  await expect.poll(savedLimit).toBe(0)
-  await expect(maxBuy).toHaveValue('0')
-  await page.unroute(itemPath)
-  const savedMaxBuy = page.waitForResponse((response) =>
-    itemPath.test(response.url()) && response.request().method() === 'PUT' && response.request().postDataJSON().max_buy === 5)
-  await maxBuy.fill('5')
-  await maxBuy.press('Enter')
-  expect((await savedMaxBuy).ok()).toBe(true)
+  await saveItem.click()
+  await expect(editMilk).toBeVisible()
   await page.reload()
-  await expect(page.getByLabel('Milk max buy')).toHaveValue('5')
+  await editMilk.click()
+  await expect(stockUp).toBeChecked()
+  await expect(maxBuy).toHaveValue('5')
+  await stockUp.uncheck()
+  await expect(maxBuy).toHaveCount(0)
+  await saveItem.click()
+  await expect(editMilk).toBeVisible()
+  await page.reload()
+  await editMilk.click()
+  await expect(stockUp).not.toBeChecked()
+  await expect(maxBuy).toHaveCount(0)
 
-  // Generate while the latest Max Buy edit is still in flight.
+  // Generate while the item edit is still in flight.
+  const itemPath = /\/api\/items\/\d+$/
   const { promise: lastSaveStarted, resolve: startLastSave } = Promise.withResolvers()
   const { promise: releaseLastSave, resolve: finishLastSave } = Promise.withResolvers()
   await page.route(itemPath, async (route) => {
@@ -352,18 +344,23 @@ test('full grocery workflow', async ({ page }) => {
     }
     await route.continue()
   })
-  await maxBuy.press('ArrowUp')
+  await stockUp.check()
+  await maxBuy.fill('6')
+  await saveItem.click()
   await lastSaveStarted
   await page.getByRole('button', { name: 'Shopping Lists' }).click()
   const generate = page.getByRole('button', { name: 'Generate from inventory' })
   await generate.click()
   await expect(generate).toBeDisabled()
   finishLastSave()
-  const requiredList = page.getByRole('region', { name: /^Required/ })
-  const optionalList = page.getByRole('region', { name: /^Optional/ })
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText([/^Required/, /^Optional/])
+  const neededNowName = /^Needed Now \(\d{4}-\d{2}-\d{2}\)$/
+  const stockUpName = /^Stock Up if On Sale \(\d{4}-\d{2}-\d{2}\)$/
+  const requiredList = page.getByRole('region', { name: neededNowName })
+  const optionalList = page.getByRole('region', { name: stockUpName })
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([neededNowName, stockUpName])
   await expect(requiredList.getByRole('checkbox', { name: /Milk x 2/ })).toBeVisible()
   await expect(optionalList.getByRole('checkbox', { name: /Milk x 5/ })).toBeVisible()
+  await page.unroute(itemPath)
   await expect(requiredList.getByText('Estimated total: $5.50')).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Select list' })).toHaveCount(0)
 

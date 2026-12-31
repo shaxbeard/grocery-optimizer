@@ -169,8 +169,8 @@ export function createApp(db, { behindHttpsProxy = false, serperApiKey } = {}) {
   app.post('/api/lists/from-inventory', (req, res) => {
     const date = new Date().toISOString().slice(0, 10)
     const lists = db.transaction(() => {
-      const { lastInsertRowid: optionalId } = insertList.run(`Optional (${date})`, req.userId)
-      const { lastInsertRowid: requiredId } = insertList.run(`Required (${date})`, req.userId)
+      const { lastInsertRowid: optionalId } = insertList.run(`Stock Up if On Sale (${date})`, req.userId)
+      const { lastInsertRowid: requiredId } = insertList.run(`Needed Now (${date})`, req.userId)
       db.prepare(
         `INSERT INTO list_items (list_id, item_id, quantity)
          SELECT ?, id, target - quantity FROM items WHERE quantity < target AND user_id = ?`

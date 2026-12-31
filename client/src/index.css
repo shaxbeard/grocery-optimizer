@@ -57,6 +57,7 @@ a.price-link { color: #000; text-decoration: underline; }
 th { text-align: left; color: var(--gray); font-weight: 500; font-size: 0.85rem; }
 th, td { padding: 8px 6px; border-bottom: 1px solid #eef1f5; }
 tr.low td:first-child { border-left: 3px solid var(--yellow); }
+.purchase-options { display: grid; gap: 16px; padding-block: 16px; }
 .prices { display: grid; gap: 6px; padding: 4px 0; }
 .price-row { display: flex; gap: 12px; align-items: center; }
 .list-head { display: flex; gap: 16px; align-items: baseline; justify-content: space-between; }

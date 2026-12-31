@@ -231,30 +231,62 @@ describe('Dashboard', () => {
   })
 
   it('updates inventory quantity on blur', async () => {
-    const saveNumber = vi.fn().mockResolvedValue(undefined)
-    render(<Dashboard items={[item()]} refresh={vi.fn()} saveNumber={saveNumber} />)
+    const saveItem = vi.fn().mockResolvedValue(undefined)
+    render(<Dashboard items={[item()]} refresh={vi.fn()} saveItem={saveItem} />)
     const input = screen.getByLabelText('Milk quantity')
     await userEvent.clear(input)
     await userEvent.type(input, '5')
     await userEvent.tab()
-    expect(saveNumber).toHaveBeenCalledWith(1, 'quantity', 5)
+    expect(saveItem).toHaveBeenCalledWith(1, { quantity: 5 })
   })
 
-  it('keeps a failed Max Buy edit visible and allows retrying it', async () => {
-    const saveNumber = vi.fn()
+  it('shows Max Buy only when enabled in Edit and keeps a failed save available for retry', async () => {
+    api.updateItem
       .mockRejectedValueOnce(new Error('Could not save Max Buy'))
       .mockResolvedValueOnce(undefined)
-    render(<Dashboard items={[item({ max_buy: 0 })]} refresh={vi.fn()} saveNumber={saveNumber} />)
-    const input = screen.getByLabelText('Milk max buy')
+    render(<Dashboard items={[item({ max_buy: 0 })]} refresh={vi.fn()} />)
+    expect(screen.queryByRole('columnheader', { name: 'Max Buy' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const stockUp = screen.getByRole('checkbox', { name: 'Stock Up if On Sale?' })
+    expect(stockUp).not.toBeChecked()
+    expect(screen.queryByLabelText('Max Buy')).not.toBeInTheDocument()
+    await userEvent.click(stockUp)
+    const input = screen.getByLabelText('Max Buy')
+    const save = screen.getByRole('button', { name: 'Save item' })
+    await userEvent.type(input, '0')
+    await userEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a Max Buy greater than zero')
+    expect(api.updateItem).not.toHaveBeenCalled()
     await userEvent.clear(input)
     await userEvent.type(input, '4')
+    expect(api.updateItem).not.toHaveBeenCalled()
+    await userEvent.click(save)
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Max Buy')
     expect(input).toHaveValue(4)
 
-    await userEvent.keyboard('{Enter}')
-    expect(saveNumber).toHaveBeenCalledTimes(2)
-    expect(saveNumber).toHaveBeenLastCalledWith(1, 'max_buy', 4)
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await userEvent.click(save)
+    expect(api.updateItem).toHaveBeenCalledTimes(2)
+    expect(api.updateItem).toHaveBeenLastCalledWith(1, expect.objectContaining({ max_buy: 4 }))
+    expect(input).not.toBeInTheDocument()
+  })
+
+  it('preselects stock-up for a saved limit and only clears it when the edit is saved', async () => {
+    api.updateItem.mockResolvedValue({})
+    render(<Dashboard items={[item({ max_buy: 2.5 })]} refresh={vi.fn()} />)
+    const openEdit = () => userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const stockUp = () => screen.getByRole('checkbox', { name: 'Stock Up if On Sale?' })
+    await openEdit()
+    expect(stockUp()).toBeChecked()
+    expect(screen.getByLabelText('Max Buy')).toHaveValue(2.5)
+    await userEvent.click(stockUp())
+    expect(screen.queryByLabelText('Max Buy')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(api.updateItem).not.toHaveBeenCalled()
+    await openEdit()
+    expect(stockUp()).toBeChecked()
+    await userEvent.click(stockUp())
+    await userEvent.click(screen.getByRole('button', { name: 'Save item' }))
+    expect(api.updateItem).toHaveBeenCalledWith(1, expect.objectContaining({ max_buy: 0 }))
   })
 
   it('still shows a price per 100 g for an item measured in grams', () => {
@@ -328,7 +360,7 @@ describe('Dashboard', () => {
     expect(screen.getByLabelText('Edit package unit')).toHaveValue('L')
     await userEvent.clear(screen.getByLabelText('Edit package size'))
     await userEvent.click(screen.getByRole('button', { name: 'Save item' }))
-    expect(api.updateItem).toHaveBeenCalledWith(1, { name: 'Oat milk', category: 'pantry', package_amount: null, package_unit: 'L' })
+    expect(api.updateItem).toHaveBeenCalledWith(1, { name: 'Oat milk', category: 'pantry', package_amount: null, package_unit: 'L', max_buy: 0, weekly: false })
   })
 
   it('deletes an item', async () => {
@@ -338,16 +370,18 @@ describe('Dashboard', () => {
     expect(api.deleteItem).toHaveBeenCalledWith(1)
   })
 
-  it('toggles weekly and filters to weekly purchases', async () => {
+  it('updates weekly status through the item editor only when saved', async () => {
     api.updateItem.mockResolvedValue({})
-    const items = [item(), item({ id: 2, name: 'Apples', category: 'produce', weekly: 1, per_week: 4 })]
-    render(<Dashboard items={items} refresh={vi.fn()} />)
-    await userEvent.click(screen.getByLabelText('Milk weekly'))
-    expect(api.updateItem).toHaveBeenCalledWith(1, { weekly: true })
-    expect(screen.getByLabelText('Apples per week')).toHaveValue(4)
-    await userEvent.click(screen.getByRole('button', { name: 'weekly purchases' }))
-    expect(screen.queryByText('Milk')).not.toBeInTheDocument()
-    expect(screen.getByText('Apples')).toBeInTheDocument()
+    render(<Dashboard items={[item({ weekly: 1 })]} refresh={vi.fn()} />)
+    expect(screen.queryByRole('columnheader', { name: 'Weekly', exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Weekly Purchase?' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const weekly = screen.getByRole('checkbox', { name: 'Weekly Purchase?' })
+    expect(weekly).toBeChecked()
+    await userEvent.click(weekly)
+    expect(api.updateItem).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Save item' }))
+    expect(api.updateItem).toHaveBeenCalledWith(1, expect.objectContaining({ weekly: false }))
   })
 
   it('shows a per week input for every item, weekly or not', () => {
